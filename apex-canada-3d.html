@@ -1222,6 +1222,7 @@ if(MODE==='quali'){
 
 // ---- race flow: start lights -> racing -> finished (v56-style timing + BASELAP) ----
 const BASELAP={harbour:41,gorge:32,sidney:35.5,malahat:29,cordova:27,stampede:45,exhibition:35,banff:100};
+/* BUILD v106 — Harbour trackside pass: tree lines, city blocks, street lamps and richer verges along the circuit, judged from the driver's seat */
 /* BUILD v105 — all circuits: deeper water and visible shorelines everywhere, landmark detail pass for the Gorge, Sidney, Malahat, Cordova Bay, Calgary, Toronto and Banff */
 /* BUILD v104 — Victoria water and bridge: deeper harbour water with stone quay walls, Johnson Street Bridge now spans its channel bank to bank, more street detail in Old Town and at the wharf */
 /* BUILD v103 — Victoria pass two: Old Town block on Government Street, Ogden Point breakwater, larger Johnson Street Bridge and Fisherman's Wharf */
@@ -2905,6 +2906,7 @@ function buildWorld(){
     k.rotation.y=2.5; k.position.set(wx,0,wz); return k;
   }
   const SCENIC_CLEAR=[],SCENIC_RAD={gorgepav:54,jgarden:48,baybridge:42,tillibridge:42,yyjterminal:58,yyjtower:34,sidneypier:44,shawcentre:46,beaconpark:54,swartzterminal:58,skywalk:48,finlookout:42,goldstream:38,cordovavillage:60,cordovapark:48,springs:68,rimrock:48,bowbridge:44,cascadegarden:58};
+  const LMK=[]; /* v106: where each landmark ended up, so trackside scenery keeps clear of it */
   for(const l of LAND){
     const c=W2(l.x,l.y); let wx=c[0], wz=c[1], h=12, hd=null;
     if(l.roadT!=null){ const _p=curve.getPointAt(l.roadT), _tn=curve.getTangentAt(l.roadT).normalize(); let _nm=new THREE.Vector3(-_tn.z,0,_tn.x).normalize(); if(_nm.dot(_p)<0)_nm.negate(); const _o=l.roadOff||0; wx=_p.x+_nm.x*_o; wz=_p.z+_nm.z*_o; if(l.faceOut){hd=Math.atan2(-_nm.z,_nm.x);} else {const _fx=(_o>=0?-_nm.x:_nm.x),_fz=(_o>=0?-_nm.z:_nm.z); hd=Math.atan2(_fx,_fz);} }
@@ -2978,6 +2980,7 @@ function buildWorld(){
     else if(l.t==='banffstrip'){const o=mkBanffStrip(wx,wz,l.shops||6);if(hd!=null)o.rotation.y=hd;if(l.roadT!=null)o.position.y=roadY(l.roadT)-.35;g.add(o);h=14;}
     else if(l.t==='gondola'){const o=mkSulphurGondola(wx,wz);if(hd!=null)o.rotation.y=hd;if(l.roadT!=null)o.position.y=roadY(l.roadT)-.35;g.add(o);h=8;}
     else { if(DETAIL_CLEAR[l.t]&&TRACK_ID!=='harbour'){const safe=clearLandmarkFromRoad(wx,wz,DETAIL_CLEAR[l.t]);wx=safe[0];wz=safe[1];} g.add(mkStruct(l.t,wx,wz)); h=(STRUCT[l.t]?STRUCT[l.t].h:12); if(DETAIL[l.t])h=h*1.5+4; if(l.t==='vircc')h=40; if(l.t==='barn'||l.t==='school')h=27; }
+    LMK.push([wx,wz,(VICTORIA_CLEAR[l.t]||DETAIL_CLEAR[l.t]||0),l.t]);
     if(l.label){const label=mkLabel(l.label,wx,wz,h+5);if(l.roadT!=null)label.position.y+=roadY(l.roadT)-.35;g.add(label);}
   }
   // ambient roadside conifers (Vancouver Island treeline) — cleared near landmarks
@@ -2995,6 +2998,57 @@ function buildWorld(){
       let blocked=false;for(const q of SCENIC_CLEAR){const dx=sp.x-q[0],dz=sp.z-q[1];if(dx*dx+dz*dz<q[2]*q[2]){blocked=true;break;}}if(blocked)continue;
       if(tooClose(sp.x,sp.z,ROAD_W/2+4))continue;
       const tree=mkFir(sp.x,sp.z,1+Math.random()*.6); tree.position.y=slopeY(t,off); g.add(tree);}}
+  if(TRACK_ID==='harbour'){ /* v106: trackside scenery. Everything here is instanced, sits on land, and keeps clear of the road, the water and the landmarks. */
+    let _s=20261230; const rnd=()=>{_s=(_s*1664525+1013904223)>>>0; return _s/4294967296;};
+    const inPoly=(x,y,poly)=>{let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a[1]>y)!==(b[1]>y))&&(x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]))c=!c;}return c;};
+    const wet=(wx,wz)=>{const mx=(wx-OFFSET.x)/SCALE,my=(wz-OFFSET.z)/SCALE;for(const q of WATER)if(inPoly(mx,my,q))return true;return false;};
+    const nearLmk=(x,z,pad)=>{for(const q of LMK){if(!q[2])continue;const r=q[2]+pad;if((x-q[0])*(x-q[0])+(z-q[1])*(z-q[1])<r*r)return true;}return false;};
+    const TOWN=LMK.filter(q=>q[3]==='emp'||q[3]==='oldtown'||q[3]==='gate'||q[3]==='leg'||q[3]==='causeway');
+    const seaward=(f,side,from)=>{for(let s=from;s<=from+110;s+=18){if(wet(f.p.x+f.nx*side*s,f.p.z+f.nz*side*s))return true;}return false;};
+    const urban=(x,z)=>{for(const q of TOWN){if((x-q[0])*(x-q[0])+(z-q[1])*(z-q[1])<150*150)return true;}return false;};
+    const N=Math.round(curve.getLength()/6), o=new THREE.Object3D(), col=new THREE.Color();
+    const frames=[]; for(let i=0;i<N;i++){const t=i/N,p=curve.getPointAt(t),tan=curve.getTangentAt(t).normalize();frames.push({t,p,nx:-tan.z,nz:tan.x,flat:Math.abs(roadY(t))<1.2,town:urban(p.x,p.z)});}
+    /* verges: a darker ribbon each side so the ground beside the road has colour (pavement in town, grass elsewhere) */
+    for(const side of[1,-1]){ const pos=[],colr=[],idx=[]; const cTown=new THREE.Color(0x2e3134), cGrass=new THREE.Color(0x17300f);
+      for(let i=0;i<=N;i++){const f=frames[i%N]; let inner=ROAD_W/2+skirtW(f.t)+.5, outer=inner; if(f.flat){for(let s=inner+6;s<=inner+44;s+=6){const x=f.p.x+f.nx*side*s,z=f.p.z+f.nz*side*s;if(wet(x,z)||tooClose(x,z,ROAD_W/2+3))break;outer=s;}}
+        const c=f.town?cTown:cGrass; pos.push(f.p.x+f.nx*side*inner,-.38,f.p.z+f.nz*side*inner, f.p.x+f.nx*side*outer,-.38,f.p.z+f.nz*side*outer); colr.push(c.r,c.g,c.b,c.r,c.g,c.b);
+        if(i<N){const a=i*2; if(side>0)idx.push(a,a+2,a+1,a+1,a+2,a+3); else idx.push(a,a+1,a+2,a+1,a+3,a+2);} }
+      const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); geo.setAttribute('color',new THREE.Float32BufferAttribute(colr,3)); geo.setIndex(idx); geo.computeVertexNormals();
+      const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96})); m.receiveShadow=true; g.add(m); }
+    /* tree lines outside town */
+    const trees=[]; for(let i=0;i<N;i++){const f=frames[i]; if(f.town)continue; for(const side of[1,-1]){ if(rnd()<.42)continue; if(seaward(f,side,30)&&i%3)continue; for(let row=0;row<2;row++){ if(row&&rnd()<.5)continue;
+      const off=ROAD_W/2+skirtW(f.t)+15+row*14+rnd()*10, x=f.p.x+f.nx*side*off+(rnd()-.5)*4, z=f.p.z+f.nz*side*off+(rnd()-.5)*4;
+      if(!f.flat||wet(x,z)||tooClose(x,z,ROAD_W/2+17)||nearLmk(x,z,6))continue; trees.push([x,z,1.2+rnd()*.9,rnd()<.22]); }}}
+    if(trees.length){ const nf=trees.filter(q=>!q[3]).length, no=trees.length-nf;
+      const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.5,.7,3,6),TRUNK,trees.length), cone=new THREE.InstancedMesh(new THREE.ConeGeometry(1,4.6,8),FIRC,Math.max(1,nf*3)), crown=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(3.4,0),OAKC,Math.max(1,no)); let ci=0,oi=0;
+      trees.forEach((q,i)=>{const s=q[2]; o.rotation.set(0,rnd()*6.28,0); o.position.set(q[0],-.5+1.5*s,q[1]); o.scale.set(s,s,s); o.updateMatrix(); trunk.setMatrixAt(i,o.matrix);
+        if(q[3]){ o.position.set(q[0],-.5+5.4*s,q[1]); o.scale.set(s,s*.85,s); o.updateMatrix(); crown.setMatrixAt(oi++,o.matrix); }
+        else for(let j=0;j<3;j++){ o.position.set(q[0],-.5+(3+j*2.6)*s,q[1]); o.scale.set((3.4-j)*s,s,(3.4-j)*s); o.updateMatrix(); cone.setMatrixAt(ci++,o.matrix); } });
+      cone.count=ci; crown.count=oi; for(const m of[trunk,cone,crown]){m.instanceMatrix.needsUpdate=true;m.castShadow=true;g.add(m);} }
+    /* city blocks in town: building rows facing the circuit, with shopfronts and awnings */
+    const blds=[]; let lastB=[-99,-99]; for(let i=0;i<N;i++){const f=frames[i]; if(!f.town||!f.flat)continue; [1,-1].forEach((side,si)=>{ if(i-lastB[si]<3||seaward(f,side,24))return;
+      const w=13+rnd()*7, d=12+rnd()*5, h=11+rnd()*17, off=ROAD_W/2+skirtW(f.t)+9+d/2, x=f.p.x+f.nx*side*off, z=f.p.z+f.nz*side*off; let ok=true;
+      for(const c of[[0,0],[w/2,d/2],[-w/2,d/2],[w/2,-d/2],[-w/2,-d/2]]){const qx=x+f.nz*c[0]+f.nx*side*c[1], qz=z-f.nx*c[0]+f.nz*side*c[1]; if(wet(qx,qz)||tooClose(qx,qz,ROAD_W/2+7)||nearLmk(qx,qz,4)){ok=false;break;}}
+      if(!ok)return; lastB[si]=i; blds.push([x,z,Math.atan2(-f.nx*side,-f.nz*side),w,h,d,Math.floor(rnd()*4),Math.floor(rnd()*4)]); }); }
+    if(blds.length){ const BC=[0x6e3528,0x8a7858,0x4f5d63,0x7a3a2b], AW=[0xb8281e,0x1f6b4a,0xd9a520,0x25528a], unit=new THREE.BoxGeometry(1,1,1);
+      for(let v=0;v<4;v++){ const set=blds.filter(q=>q[6]===v); if(!set.length)continue; const tx=windowTex(BC[v],.14); tx.repeat.set(2,2);
+        const im=new THREE.InstancedMesh(unit,new THREE.MeshStandardMaterial({map:tx,emissiveMap:tx,emissive:0x55421f,emissiveIntensity:.4,roughness:.8}),set.length);
+        set.forEach((q,i)=>{o.rotation.set(0,q[2],0);o.position.set(q[0],-.5+3.6+(q[4]-3.6)/2,q[1]);o.scale.set(q[3],q[4]-3.6,q[5]);o.updateMatrix();im.setMatrixAt(i,o.matrix);}); im.instanceMatrix.needsUpdate=true; im.castShadow=true; im.receiveShadow=true; g.add(im); }
+      const shop=new THREE.InstancedMesh(unit,new THREE.MeshStandardMaterial({color:0x1d2f3b,roughness:.2,metalness:.45,emissive:0x40321a,emissiveIntensity:.4}),blds.length), roofs=new THREE.InstancedMesh(unit,new THREE.MeshStandardMaterial({color:0x2a2c2f,roughness:.9}),blds.length), corn=new THREE.InstancedMesh(unit,new THREE.MeshStandardMaterial({color:0xb5ad9c,roughness:.78}),blds.length), awn=new THREE.InstancedMesh(unit,new THREE.MeshStandardMaterial({color:0xffffff,roughness:.7}),blds.length);
+      blds.forEach((q,i)=>{ o.rotation.set(0,q[2],0); const fx=Math.sin(q[2]), fz=Math.cos(q[2]);
+        o.position.set(q[0],-.5+1.8,q[1]); o.scale.set(q[3]-.6,3.6,q[5]-.2); o.updateMatrix(); shop.setMatrixAt(i,o.matrix);
+        o.position.set(q[0],-.5+q[4]+.2,q[1]); o.scale.set(q[3]-.8,.4,q[5]-.8); o.updateMatrix(); roofs.setMatrixAt(i,o.matrix);
+        o.position.set(q[0],-.5+q[4]-.2,q[1]); o.scale.set(q[3]+.5,.7,q[5]+.5); o.updateMatrix(); corn.setMatrixAt(i,o.matrix);
+        o.position.set(q[0]+fx*(q[5]/2+1),-.5+3.5,q[1]+fz*(q[5]/2+1)); o.scale.set(q[3]-1.2,.25,2.2); o.updateMatrix(); awn.setMatrixAt(i,o.matrix); awn.setColorAt(i,col.setHex(AW[q[7]])); });
+      for(const m of[shop,roofs,corn,awn]){m.instanceMatrix.needsUpdate=true;g.add(m);} if(awn.instanceColor)awn.instanceColor.needsUpdate=true; corn.castShadow=true; }
+    /* street lamps through town */
+    const lamps=[]; for(let i=0;i<N;i+=4){const f=frames[i]; if(!f.town||!f.flat)continue; const side=(i/4)%2?1:-1, off=ROAD_W/2+skirtW(f.t)+2.5, x=f.p.x+f.nx*side*off, z=f.p.z+f.nz*side*off; if(wet(x,z)||tooClose(x,z,ROAD_W/2+5)||nearLmk(x,z,-8))continue; lamps.push([x,z,-f.nx*side,-f.nz*side]);}
+    if(lamps.length){ const iron=new THREE.MeshStandardMaterial({color:0x2a3238,roughness:.5,metalness:.4}), pole=new THREE.InstancedMesh(new THREE.CylinderGeometry(.12,.16,7.5,7),iron,lamps.length), arm=new THREE.InstancedMesh(new THREE.BoxGeometry(.14,.14,2.6),iron,lamps.length), bulb=new THREE.InstancedMesh(new THREE.SphereGeometry(.42,8,6),new THREE.MeshStandardMaterial({color:0xffe7ad,emissive:0xffcf70,emissiveIntensity:1.1}),lamps.length);
+      lamps.forEach((q,i)=>{ o.scale.set(1,1,1); o.rotation.set(0,0,0); o.position.set(q[0],-.5+3.75,q[1]); o.updateMatrix(); pole.setMatrixAt(i,o.matrix);
+        o.rotation.set(0,Math.atan2(q[2],q[3]),0); o.position.set(q[0]+q[2]*1.2,-.5+7.4,q[1]+q[3]*1.2); o.updateMatrix(); arm.setMatrixAt(i,o.matrix);
+        o.position.set(q[0]+q[2]*2.4,-.5+7.2,q[1]+q[3]*2.4); o.updateMatrix(); bulb.setMatrixAt(i,o.matrix); });
+      for(const m of[pole,arm,bulb]){m.instanceMatrix.needsUpdate=true;g.add(m);} }
+  }
   // distant backdrop: mountain ranges, or a city skyline for flat urban circuits
   if(TRACK_ID==='exhibition'){
     /* Toronto: one dense downtown cluster behind the CN Tower, with the lake left open to the south. */
